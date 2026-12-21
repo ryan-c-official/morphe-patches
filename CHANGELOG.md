@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- **Raise uploaded image quality** is now build-independent. It no longer anchors on the R8 names
+  `Lspe;` / `Lu79;`, which change every release; it finds the image request by constructor *shape*
+  `(X, Uri, I, Y)` and derives the JPEG encoder from that same type. It also refuses to patch when
+  no call site passes 512/1080 into the int slot, so a shape-alike constructor elsewhere in the app
+  cannot be mangled.
+- **Hide Computer mode chip** anchors on structure too: the one method that both calls a chip
+  renderer and reads the chip flag. No obfuscated name is hard-coded in either patch.
+
 ## 1.1.0
 
 - Add **Hide Computer mode chip** for Perplexity (`ai.perplexity.app.android`).
