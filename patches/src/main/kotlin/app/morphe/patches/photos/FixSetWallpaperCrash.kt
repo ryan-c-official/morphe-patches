@@ -127,75 +127,88 @@ val fixSetWallpaperCrash: Patch = bytecodePatch(
 
     execute {
         val method = setWallpaperLauncher()
+        val body = method.instructions.toList()
 
-        val sites = method.instructions.withIndex().filter { it.value.isContextStartActivity() }
-        check(sites.size == 1) {
-            "expected exactly one startActivity call in the set-wallpaper launcher, found ${sites.size}"
-        }
-        val invokeIndex = sites.single().index
-        val invoke = method.instructions.elementAt(invokeIndex)
-
-        // invoke-virtual {receiver, intent}: in a dexlib2 35c both operands are packed into the
-        // register list in argument order, so registerC is the Context (the receiver) and
-        // registerD the Intent. Verified against this build with a diagnostic probe
-        // (startActivity -> C=9 = the reused p0 Context field, D=0 = the intent).
-        val registers = invoke as? FiveRegisterInstruction
-            ?: error("startActivity call is not a register-list invoke")
-        val registerCount = (registers as VariableRegisterInstruction).registerCount
-        check(registerCount == 2) {
-            "expected startActivity(Context, Intent) with 2 registers, got $registerCount"
-        }
-        val contextRegister = registers.registerC
-        val intentRegister = registers.registerD
-
-        // The tail after the launch must be `goto ...; return-void`, so skipping it is safe.
-        val tail = method.instructions.drop(invokeIndex + 1).toList()
-        check(tail.isNotEmpty() && tail.last().opcode == Opcode.RETURN_VOID) {
-            "set-wallpaper launcher does not end in return-void — unsupported build"
-        }
-        check(tail.size >= 2 && tail.first().opcode in setOf(Opcode.GOTO, Opcode.GOTO_16, Opcode.GOTO_32)) {
-            "instruction after the set-wallpaper launch is not a goto — unsupported build"
+        // Guard every startActivity(Context, Intent) in the launcher, not just one: builds move
+        // the call between branches (and some have two), and the guard can only ever prevent a
+        // crash — a resolvable intent passes through untouched.
+        val sites = body.withIndex()
+            .filter { it.value.isContextStartActivity() }
+            .map { it.index }
+        check(sites.isNotEmpty()) {
+            "no startActivity(Context, Intent) call in the set-wallpaper launcher — unsupported build"
         }
 
-        // Two local registers holding neither the context nor the intent. Every other local is
-        // dead on this path (the launch is the last real statement — a goto and a return-void
-        // follow it), and both are written before they are read.
         val locals = method.implementation!!.registerCount - method.parameterTypes.size - 1
-        val free = (locals - 1 downTo 0).filter {
-            it != intentRegister && it != contextRegister
+        val launchTargets = sites.associateWith { body[it] }
+        val skipTargets = sites.associateWith { body[it + 1] }
+
+        // Insert last-to-first so earlier indices stay valid, and collect the register pairs the
+        // guard needs per call site before touching the body.
+        val plans = sites.map { invokeIndex ->
+            val invoke = body[invokeIndex]
+
+            // invoke-virtual {receiver, intent}: in a dexlib2 35c both operands are packed into
+            // the register list in argument order, so registerC is the Context (the receiver) and
+            // registerD the Intent. Verified against 8.4.0 with a diagnostic probe
+            // (startActivity -> C=9 = the reused p0 Context field, D=0 = the intent).
+            val registers = invoke as? FiveRegisterInstruction
+                ?: error("startActivity call is not a register-list invoke")
+            val registerCount = (registers as VariableRegisterInstruction).registerCount
+            check(registerCount == 2) {
+                "expected startActivity(Context, Intent) with 2 registers, got $registerCount"
+            }
+
+            // startActivity returns void, so the next instruction must not be move-result*;
+            // anything else is a safe point to jump to.
+            val next = body.getOrNull(invokeIndex + 1)
+            check(next != null && next.opcode.name !in setOf("MOVE_RESULT", "MOVE_RESULT_OBJECT", "MOVE_RESULT_WIDE")) {
+                "instruction after the set-wallpaper launch consumes a result — unsupported build"
+            }
+
+            invokeIndex to (registers.registerC to registers.registerD)
         }
-        check(free.size >= 2) { "need two free registers for the launch guard, got ${free.size}" }
-        val scratch = free[0]
-        val zero = free[1]
 
-        // Context has no resolveActivity: the lookup lives on PackageManager and answers ResolveInfo.
-        val guard = """
-            const/4 v$zero, 0x0
-            invoke-virtual {v$contextRegister}, Landroid/content/Context;->getPackageManager()Landroid/content/pm/PackageManager;
-            move-result-object v$scratch
-            invoke-virtual {v$scratch, v$intentRegister, v$zero}, Landroid/content/pm/PackageManager;->resolveActivity(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;
-            move-result-object v$scratch
-            if-nez v$scratch, :launch_ready
-            const/4 v$scratch, 0x0
-            invoke-virtual {v$intentRegister, v$scratch}, Landroid/content/Intent;->setComponent(Landroid/content/ComponentName;)Landroid/content/Intent;
-            invoke-virtual {v$contextRegister}, Landroid/content/Context;->getPackageManager()Landroid/content/pm/PackageManager;
-            move-result-object v$scratch
-            invoke-virtual {v$scratch, v$intentRegister, v$zero}, Landroid/content/pm/PackageManager;->resolveActivity(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;
-            move-result-object v$scratch
-            if-nez v$scratch, :launch_ready
-            goto :skip_launch
-        """.trimIndent()
+        plans.sortedByDescending { it.first }.forEach { (invokeIndex, regs) ->
+            val (contextRegister, intentRegister) = regs
+            // Two local registers holding neither the context nor the intent. Every other local is
+            // dead on this path, and both are written before they are read.
+            val free = (locals - 1 downTo 0).filter {
+                it != intentRegister && it != contextRegister
+            }
+            check(free.size >= 2) { "need two free registers for the launch guard, got ${free.size}" }
+            val scratch = free[0]
+            val zero = free[1]
 
-        // Labels are bound to the instruction objects read before insertion, so no index
-        // arithmetic is repeated after the body grows.
-        val launchTarget = method.instructions.elementAt(invokeIndex)
-        val skipTarget = method.instructions.elementAt(invokeIndex + 1)
+            // Context has no resolveActivity: the lookup lives on PackageManager and answers
+            // ResolveInfo. If the cropper resolves, launch unchanged; if not, clear the component
+            // and re-resolve so the platform's own ATTACH_DATA handler takes it; if still nothing,
+            // skip the launch instead of throwing ActivityNotFoundException.
+            val guard = """
+                const/4 v$zero, 0x0
+                invoke-virtual {v$contextRegister}, Landroid/content/Context;->getPackageManager()Landroid/content/pm/PackageManager;
+                move-result-object v$scratch
+                invoke-virtual {v$scratch, v$intentRegister, v$zero}, Landroid/content/pm/PackageManager;->resolveActivity(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;
+                move-result-object v$scratch
+                if-nez v$scratch, :launch_ready
+                const/4 v$scratch, 0x0
+                invoke-virtual {v$intentRegister, v$scratch}, Landroid/content/Intent;->setComponent(Landroid/content/ComponentName;)Landroid/content/Intent;
+                invoke-virtual {v$contextRegister}, Landroid/content/Context;->getPackageManager()Landroid/content/pm/PackageManager;
+                move-result-object v$scratch
+                invoke-virtual {v$scratch, v$intentRegister, v$zero}, Landroid/content/pm/PackageManager;->resolveActivity(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;
+                move-result-object v$scratch
+                if-nez v$scratch, :launch_ready
+                goto :skip_launch
+            """.trimIndent()
 
-        method.addInstructionsWithLabels(
-            invokeIndex,
-            guard,
-            ExternalLabel("launch_ready", launchTarget),
-            ExternalLabel("skip_launch", skipTarget),
-        )
+            // Labels bind to the instruction objects read before insertion, so no index arithmetic
+            // is repeated after the body grows.
+            method.addInstructionsWithLabels(
+                invokeIndex,
+                guard,
+                ExternalLabel("launch_ready", launchTargets.getValue(invokeIndex)),
+                ExternalLabel("skip_launch", skipTargets.getValue(invokeIndex)),
+            )
+        }
     }
 }
