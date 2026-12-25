@@ -1,5 +1,49 @@
 # Changelog
 
+## 2.2.0
+
+Add a **Google Photos** patch:
+
+- **Fix set wallpaper crash** — stops Photos dying with `ActivityNotFoundException` when the media
+  viewer launches its set-wallpaper cropper (`com.google.android.apps.photos.setwallpaper.SetWallpaperActivity`).
+  Photos builds an `ACTION_ATTACH_DATA` intent, pins it to its own cropper with an explicit
+  `setClassName`, then calls `startActivity` with no resolution check — so on any install where that
+  component is not resolvable (disabled, stripped/lite repack, cloned package) the UI thread throws
+  and the process dies (the "Crash Recovery" notification).
+
+  The patch guards that one launch site: if the component resolves, behaviour is unchanged; if it
+  does not, the intent's component is cleared and re-resolved so the platform's own `ATTACH_DATA`
+  set-as handler takes it; if nothing can handle it the launch is skipped instead of crashing.
+
+  Anchored on the fully-qualified cropper class-name literal plus the `Context.startActivity`
+  invoke, so it survives R8 renaming. Verified A/B on Android 11 x86_64: with the component
+  disabled the stock build reproduces the exact `ActivityNotFoundException` and dies; the patched
+  build keeps the same pid with no fatal log line.
+
+This release also publishes the **2.1.0** sources below, which were in the tree but never shipped
+as a release: the patch bundle carries 14 patches.
+
+## 2.1.0
+
+Add 6 more **Google Flow** patches (11 total now):
+
+- **Disable push notifications** — stubs the Google Notifications Platform (Chime/GNP) push
+  messaging plugin (plugins.flutter.io/push_messaging + push_messaging_inbox). No device
+  registration, no inbox fetch, no local notification creation.
+- **Disable HATS surveys** — stubs the Google HATS survey plugin (plugins.flutter.io/hats).
+  No surveys are ever presented or requested.
+- **Remove Google Play surveys** — stubs SurveyActivity.onCreate to finish(). Prevents the
+  Google Play in-app survey overlay (satisfaction/rating popup) from rendering.
+- **Disable crash reporting** — stubs the crash_info plugin (plugins.flutter.io/crash_info).
+  Crash report URLs return null, debug crash methods are no-ops.
+- **Disable feedback channel** — stubs the feedback plugin (plugins.flutter.io/feedback).
+  Feedback log/screenshot calls return null.
+- **Disable Google One API** — stubs the Google One Pigeon API handler (flutter_googleone
+  channel). All 9 methods (launch, getInterventions, recordInterventionImpression, etc.)
+  return null. Complementary to "Remove Google One upsells".
+- **Remove Workspace upsell** — stubs WsRouterActivity.onCreate to finish(). Prevents the
+  Google Workspace business signup/upgrade flow from rendering.
+
 ## 2.0.0
 
 Add **Google Flow** (`com.google.android.apps.labs.whisk`) patch set — four patches targeting
