@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.0
+
+Add **Google Flow** (`com.google.android.apps.labs.whisk`) patch set — four patches targeting
+the Java/smali layer of this Flutter AOT app:
+
+- **Disable Firebase Analytics** — stubs the single dispatcher method (structurally located by
+  ExecutorService field read + execute() call pattern) that all 28 Firebase Analytics event
+  paths funnel through. Also kills Visual Elements interaction forwarding. No R8 names
+  hard-coded.
+- **Disable Primes telemetry** — stubs ClearcutMetricSnapshotTransmitter's upload method to
+  return null, killing all Primes/Clearcut performance telemetry (network timing, memory,
+  battery, jank, crash traces) under log source LABS_WHISK_ANDROID_PRIMES.
+- **Disable CUI timers** — stubs the CUI (Critical User Journey) channel handler's
+  onMethodCall to return success(null), preventing 51 user-flow timers from firing and
+  blocking Google One intervention triggers. Located by the "startCui"/"endCui"/"cancelCui"
+  string anchors.
+- **Remove Google One upsells** — stubs GoogleOneFlowActivity.onCreate to immediately finish(),
+  preventing the subscription/upgrade/storage-purchase UI from ever rendering. Every launch
+  behaves as an instant user-cancel.
+
+All patches are Java/smali only — no Dart AOT editing required. The Firebase and CUI patches
+use structural anchoring (no R8 names); Primes and Google One reference non-obfuscated class
+names from the Google SDK.
+
 ## 1.2.0
 
 - **Raise uploaded image quality** is now build-independent. It no longer anchors on the R8 names

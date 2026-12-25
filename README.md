@@ -16,16 +16,29 @@ asset, verifies it against `public_key`, and installs it.
 
 ## Patches
 
-| Patch | App | What it does |
-|---|---|---|
-| Raise uploaded image quality | Perplexity `ai.perplexity.app.android` | Keeps uploaded images at full resolution (8192 px cap instead of 1080/512/1024) and JPEG quality 100 instead of 80/85. |
+### Google Flow (`com.google.android.apps.labs.whisk`)
+
+| Patch | What it does |
+|---|---|
+| Disable Firebase Analytics | Stubs the single dispatcher that all 28 Firebase Analytics event paths funnel through. Kills event uploads to app-measurement.com, user ID tracking, and Visual Elements interaction forwarding. |
+| Disable Primes telemetry | Stubs ClearcutMetricSnapshotTransmitter's upload method. Kills all Primes/Clearcut performance telemetry (network timing, memory, battery, jank, crash traces) under log source LABS_WHISK_ANDROID_PRIMES. |
+| Disable CUI timers | Stubs the CUI channel handler. Prevents 51 user-flow timers (generation, sign-in, downloads, Google One purchases) from firing and blocks Google One intervention triggers. |
+| Remove Google One upsells | Stubs GoogleOneFlowActivity.onCreate to immediately finish(). Prevents subscription/upgrade/storage-purchase UI from ever rendering — every launch behaves as an instant user-cancel. |
+
+### Perplexity (`ai.perplexity.app.android`)
+
+| Patch | What it does |
+|---|---|
+| Raise uploaded image quality | Keeps uploaded images at full resolution (8192 px cap instead of 1080/512/1024) and JPEG quality 100 instead of 80/85. |
+| Hide Computer mode chip | Removes the Computer button from the search input bar. Remaining mode chips reflow into its place. |
 
 ## Repo layout
 
 ```
 patches/
   patch-bundle.properties              version + required patcher version
-  src/main/kotlin/.../perplexity/      patch sources
+  src/main/kotlin/.../perplexity/      Perplexity patches
+  src/main/kotlin/.../whisk/           Google Flow patches
 scripts/
   SignBundle.java                      Ed25519 signer, mirrors PatchBundleSignature
   WriteBundleJson.java                 writes patches-bundle.json
