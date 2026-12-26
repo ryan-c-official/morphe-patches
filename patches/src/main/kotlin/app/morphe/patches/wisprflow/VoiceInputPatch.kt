@@ -54,7 +54,7 @@ private const val EXTENSION_SERVICE_CLASS =
 /** Metadata resource the platform reads for recognition-service feature flags. */
 private const val RECOGNITION_METADATA_PATH = "res/xml/wispr_recognition_service.xml"
 
-private val COMPATIBILITY_WISPR_FLOW = Compatibility(
+internal val COMPATIBILITY_WISPR_FLOW = Compatibility(
     packageName = COMPATIBLE_PACKAGE,
     name = "Wispr Flow",
     apkFileType = ApkFileType.APKM,

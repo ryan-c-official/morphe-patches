@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.4.0
+
+Add a second **Wispr Flow** patch (`com.wispr.flowapp`, targets 2.9.0 / 2.9.1):
+
+- **Disable license check** — removes the PairIP licence check from the app's Application shell
+  `com.pairip.application.Application.attachBaseContext`: without the Play Store the shell's
+  `LicenseClient.checkLicense()` fails to bind `com.android.vending.licensing.ILicensingService`,
+  retries, then calls `System.exit(0)` ~4 s after process start. The patch deletes that single
+  `invoke-static` so the shell only delegates to the app's own `MainApplication`, and the app
+  runs on de-Googled phones and emulators without Play services. Anchored on the PairIP SDK class
+  and method names (manifest classes2.dex, not R8-renamed app code) and asserts exactly one such
+  invoke so an unexpected SDK layout fails loudly. Verified on redroid Android 13: with the
+  unpatched build the process logs `LicenseClient: ... Could not bind with the licensing service`
+  → `System.exit called, status: 0`; with the patch it stays up and FlowService starts.
+
 ## 2.3.1
 
 **Fix** the Wispr Flow «Voice input method» extension: it no longer extends
