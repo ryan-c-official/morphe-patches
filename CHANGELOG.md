@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.3.0
+
+Add a **Wispr Flow** patch (`com.wispr.flowapp`, targets 2.9.0 / 2.9.1):
+
+- **Voice input method** — registers Wispr Flow as a system Voice Input method, so it appears in
+  Settings → System → Languages & input → Voice input. Selecting it makes the dictation bubble
+  appear whenever a keyboard's mic button is pressed; Wispr transcribes and inserts the text at
+  the cursor through its existing accessibility pipeline.
+
+  Wispr ships no `RecognitionService`, so the platform has no way to list or invoke it. The patch
+  injects a `<service>` declaration (`BIND_RECOGNITION_SERVICE` +
+  `android.speech.RecognitionService`) plus the `wispr_recognition_service.xml` metadata resource,
+  and ships a small extension service that bridges `onStartListening` to FlowService's existing
+  `ACTION_SHOW` (and stop/cancel to `ACTION_HIDE`). No existing app bytecode is modified.
+
+  This is the bundle's first extension-backed patch. `build.sh` now also compiles
+  `extensions/extension/` (Java, against the installed `android.jar`) and dexes it into the
+  `.mpp` at `extensions/extension.mpe`, where `extendWith()` picks it up.
+
+Also folds in the in-tree **Google Flow** (`com.google.android.apps.labs.whisk`) hardening that
+had not shipped yet: the crash-info, CUI, feedback, HATS, and push-messaging handlers are now
+located by channel string alone (no parameter-count filter), their stubs use `const/16` +
+`invoke-*/range` so high-`.locals` methods can't overflow the register encoding, and the
+survey/Google-One activity stubs use `invoke-virtual/range` for the same reason.
+
+
 ## 2.2.0
 
 Add a **Google Photos** patch:

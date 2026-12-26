@@ -58,18 +58,18 @@ private fun BytecodePatchContext.pushMessagingHandler(): MutableMethod {
 
     classDefForEach { classDef: ClassDef ->
         if (count > 1) return@classDefForEach
-        classDef.methods.forEach { method ->
-            if (count > 1) return@forEach
-            if (method.name != ON_METHOD_CALL) return@forEach
-            val impl = method.implementation ?: return@forEach
-            val strings = impl.instructions
-                .filter { it.isPushChannelString() }
+
+        val hasChannel = classDef.methods.any { method ->
+            val impl = method.implementation ?: return@any false
+            impl.instructions.filter { it.isPushChannelString() }
                 .map { ((it as ReferenceInstruction).reference as StringReference).string }
-                .toSet()
-            if (strings.size >= 2) {
-                foundType = classDef.type
-                count++
-            }
+                .toSet().size >= 2
+        }
+        val hasOnMethodCall = classDef.methods.any { it.name == ON_METHOD_CALL }
+
+        if (hasChannel && hasOnMethodCall) {
+            foundType = classDef.type
+            count++
         }
     }
 
@@ -78,15 +78,17 @@ private fun BytecodePatchContext.pushMessagingHandler(): MutableMethod {
     }
     val type = foundType ?: error("unreachable")
     return mutableClassDefBy(type).methods.first {
-        it.name == ON_METHOD_CALL && it.parameterTypes.size == 2
+        it.name == ON_METHOD_CALL
     }
 }
 
-private fun MutableMethod.stubSuccessNull() {
+private fun MutableMethod.stubSuccessNullSafe() {
     val total = instructions.size
     removeInstructions(0, total)
-    addInstruction(0, "const/4 v0, 0x0")
-    addInstruction(1, "invoke-interface {p1}, Lio/flutter/plugin/common/MethodChannel\$Result;->success(Ljava/lang/Object;)V")
+    val paramCount = parameterTypes.size
+    val resultReg = if (paramCount >= 2) "p2" else "p1"
+    addInstruction(0, "const/16 " + resultReg + ", 0x0")
+    addInstruction(1, "invoke-interface/range {" + resultReg + " .. " + resultReg + "}, Lio/flutter/plugin/common/MethodChannel\$Result;->success(Ljava/lang/Object;)V")
     addInstruction(2, "return-void")
 }
 
@@ -107,6 +109,6 @@ val disablePushNotifications: Patch = bytecodePatch(
     )
 
     execute {
-        pushMessagingHandler().stubSuccessNull()
+        pushMessagingHandler().stubSuccessNullSafe()
     }
 }

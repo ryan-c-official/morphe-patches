@@ -90,18 +90,18 @@ private fun BytecodePatchContext.cuiHandler(): MutableMethod {
     }
     val type = foundType ?: error("unreachable")
     return mutableClassDefBy(type).methods.first {
-        it.name == ON_METHOD_CALL && it.parameterTypes.size == 2
+        it.name == ON_METHOD_CALL
     }
 }
 
-/** Stubs onMethodCall to call result.success(null) and return. */
-private fun MutableMethod.stubSuccessNull() {
-    // Method signature: (MethodCall, Result) -> p1 = Result
-    // Result.success(null) = invoke-interface {p1}, ...Result;->success(Object)V with null
+/** Stubs onMethodCall to call result.success(null) using safe p-registers. */
+private fun MutableMethod.stubSuccessNullSafe() {
     val total = instructions.size
     removeInstructions(0, total)
-    addInstruction(0, "const/4 v0, 0x0")
-    addInstruction(1, "invoke-interface {p1}, Lio/flutter/plugin/common/MethodChannel\$Result;->success(Ljava/lang/Object;)V")
+    val paramCount = parameterTypes.size
+    val resultReg = if (paramCount >= 2) "p2" else "p1"
+    addInstruction(0, "const/16 " + resultReg + ", 0x0")
+    addInstruction(1, "invoke-interface/range {" + resultReg + " .. " + resultReg + "}, Lio/flutter/plugin/common/MethodChannel\$Result;->success(Ljava/lang/Object;)V")
     addInstruction(2, "return-void")
 }
 
@@ -122,6 +122,6 @@ val disableCuiTimers: Patch = bytecodePatch(
     )
 
     execute {
-        cuiHandler().stubSuccessNull()
+        cuiHandler().stubSuccessNullSafe()
     }
 }

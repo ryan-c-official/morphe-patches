@@ -53,7 +53,8 @@ val removeSurveys: Patch = bytecodePatch(
 
         val total = onCreate.instructions.size
         onCreate.removeInstructions(0, total)
-        onCreate.addInstruction(0, "invoke-virtual {p0}, Landroid/app/Activity;->finish()V")
+        // Use invoke-virtual/range because .locals may be high (p0 > v15).
+        onCreate.addInstruction(0, "invoke-virtual/range {p0 .. p0}, Landroid/app/Activity;->finish()V")
         onCreate.addInstruction(1, "return-void")
     }
 }

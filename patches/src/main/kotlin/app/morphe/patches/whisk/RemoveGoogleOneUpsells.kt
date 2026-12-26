@@ -71,10 +71,11 @@ private fun BytecodePatchContext.stubGoogleOneFlow() {
         it.name == ON_CREATE && it.parameterTypes.size == 1
     } ?: error("onCreate not found on $GOOGLE_ONE_FLOW_ACTIVITY")
 
-    // Replace the body with: invoke-virtual {p0}, ...Activity;->finish()V; return-void
+    // Replace the body with: invoke-virtual/range {p0 .. p0}, ...Activity;->finish()V; return-void
+    // Use invoke-virtual/range because .locals=15 means p0=register 16, beyond invoke-virtual's v0-v15 limit.
     val total = onCreate.instructions.size
     onCreate.removeInstructions(0, total)
-    onCreate.addInstruction(0, "invoke-virtual {p0}, Landroid/app/Activity;->finish()V")
+    onCreate.addInstruction(0, "invoke-virtual/range {p0 .. p0}, Landroid/app/Activity;->finish()V")
     onCreate.addInstruction(1, "return-void")
 }
 

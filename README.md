@@ -38,6 +38,12 @@ asset, verifies it against `public_key`, and installs it.
 |---|---|
 | Fix set wallpaper crash | Guards the media viewer's set-wallpaper launch. When the cropper activity is not resolvable on the installed build, the intent is re-resolved without the explicit component so the platform's own set-as handler takes it; when nothing can handle it, the launch is skipped instead of throwing `ActivityNotFoundException` and killing the process. |
 
+### Wispr Flow (`com.wispr.flowapp`)
+
+| Patch | What it does |
+|---|---|
+| Voice input method | Registers Wispr Flow as a system Voice Input method (Settings → Voice input). A keyboard mic press opens the usual dictation bubble; text is inserted via Wispr's accessibility service. Implementation is a `RecognitionService` extension bridging to FlowService — no app bytecode modified. |
+
 ### Perplexity (`ai.perplexity.app.android`)
 
 | Patch | What it does |
@@ -52,6 +58,9 @@ patches/
   patch-bundle.properties              version + required patcher version
   src/main/kotlin/.../perplexity/      Perplexity patches
   src/main/kotlin/.../whisk/           Google Flow patches
+  src/main/kotlin/.../wisprflow/       Wispr Flow patches
+extensions/
+  extension/src/main/java/.../wisprflow/  FlowVoiceInputService (extension dex)
 scripts/
   SignBundle.java                      Ed25519 signer, mirrors PatchBundleSignature
   WriteBundleJson.java                 writes patches-bundle.json

@@ -61,15 +61,22 @@ private fun BytecodePatchContext.feedbackHandler(): MutableMethod {
     }
     val type = foundType ?: error("unreachable")
     return mutableClassDefBy(type).methods.first {
-        it.name == ON_METHOD_CALL && it.parameterTypes.size == 2
+        it.name == ON_METHOD_CALL
     }
 }
 
-private fun MutableMethod.stubSuccessNull() {
+/**
+ * Stubs a void method to call result.success(null) using p-registers.
+ * Uses const/16 to support methods with high .locals (p-registers may be >15).
+ */
+private fun MutableMethod.stubSuccessNullSafe() {
     val total = instructions.size
     removeInstructions(0, total)
-    addInstruction(0, "const/4 v0, 0x0")
-    addInstruction(1, "invoke-interface {p1}, Lio/flutter/plugin/common/MethodChannel\$Result;->success(Ljava/lang/Object;)V")
+    val paramCount = parameterTypes.size
+    // onMethodCall(MethodCall, Result) — p0=this, p1=MethodCall, p2=Result
+    val resultReg = if (paramCount >= 2) "p2" else "p1"
+    addInstruction(0, "const/16 $resultReg, 0x0")
+    addInstruction(1, "invoke-interface/range {$resultReg .. $resultReg}, Lio/flutter/plugin/common/MethodChannel\$Result;->success(Ljava/lang/Object;)V")
     addInstruction(2, "return-void")
 }
 
@@ -88,6 +95,6 @@ val disableFeedback: Patch = bytecodePatch(
     )
 
     execute {
-        feedbackHandler().stubSuccessNull()
+        feedbackHandler().stubSuccessNullSafe()
     }
 }
