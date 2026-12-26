@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.3.1
+
+**Fix** the Wispr Flow «Voice input method» extension: it no longer extends
+`android.speech.RecognitionService`. That base class runs the platform's own
+`PermissionChecker` call before `onStartListening`; when the recognizer and the caller live in
+different apps (the normal keyboard case), the check runs under the service's uid with the
+caller's attribution source and fails on stock Android 13/14 — Android 13 throws
+`IllegalArgumentException: <caller> not found from <service uid>` from
+`AppOpsService.verifyIncomingPackage` (process dies), Android 14 logs «caller without permission»
+and returns `ERROR_INSUFFICIENT_PERMISSIONS`.
+
+The extension now implements the `android.speech.IRecognitionService` Binder protocol directly
+(raw `Binder.onTransact`; transaction numbers are the stable AIDL positional codes), so the
+service receives `startListening` and answers `onReadyForSpeech`/`onError` without that broken
+framework check. `checkRecognitionSupport` is answered with `onError` for Android 13's 2-arg
+and 14+'s 3-arg signature. Behaviour is otherwise unchanged: `startListening` starts
+FlowService with `ACTION_SHOW`, stop/cancel hide it and answer `ERROR_CLIENT`.
+
+Verified on Android 13 (redroid): `onBind` → `startListening` → client `onReadyForSpeech`,
+`ActivityManager: Background started FGS: Allowed` for `ACTION_SHOW`, FlowService starts.
+Note: on a GMS-less device (redroid) the app's PairIP `LicenseClient` check fails and calls
+`System.exit(0)`; a licence-check bypass is a separate patch.
+
+
 ## 2.3.0
 
 Add a **Wispr Flow** patch (`com.wispr.flowapp`, targets 2.9.0 / 2.9.1):
